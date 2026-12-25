@@ -1,0 +1,9 @@
+/dist/
+/bin/
+*.test
+coverage.out
+# Terraform working files from trying the examples.
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/stowhouse/terraform-provider-stowhouse/security/advisories/new
+    about: Report a security vulnerability privately (see SECURITY.md).
+  - name: Problem with the stowhouse server
+    url: https://github.com/stowhouse/stowhouse/issues
+    about: Report bugs that also happen without Terraform to the server's repository.

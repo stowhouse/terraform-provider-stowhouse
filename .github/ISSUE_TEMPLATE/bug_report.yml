@@ -1,0 +1,30 @@
+name: Bug report
+description: Report a bug in the Terraform provider
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report security vulnerabilities privately instead (see [SECURITY.md](https://github.com/stowhouse/terraform-provider-stowhouse/blob/main/SECURITY.md)). Never paste a token, a state file or a debug log you have not checked for secrets.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: What you expected, and what happened instead. Include the plan or the error.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: The smallest Terraform configuration that shows it, and the commands you ran.
+      render: terraform
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: Output of `terraform version` (or `tofu version`), which lists the provider's version, and the stowhouse server's version.
+    validations:
+      required: true

@@ -1,0 +1,92 @@
+# Checks of a pull request, of main (on every merge, and weekly for newly
+# published vulnerabilities), and of a release tag before it is published
+# (release.yml calls this workflow).
+#
+# Only GitHub-owned actions are used, pinned by commit SHA to releases at least
+# two weeks old. Third-party tools come from the Makefile, which installs
+# pinned versions through the Go module proxy and its checksum database.
+#
+# Pull requests from forks run on GitHub-hosted runners with a read-only token
+# and no secrets. Never change the trigger to pull_request_target.
+#
+# The tests against a live stowhouse run in the stowhouse repository, which can
+# boot one: .github/workflows/terraform-acceptance.yml there.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Vet, lint, test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # The Terraform CLI the resource tests (resource.UnitTest) drive,
+      # installed and verified by terraform-plugin-testing.
+      TF_ACC_TERRAFORM_VERSION: "1.17.2"
+      # Those tests fail, rather than skip, when they cannot run.
+      STOWHOUSE_REQUIRE_TERRAFORM: "1"
+      CHECKPOINT_DISABLE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: false
+      - run: go mod verify
+      - run: go mod tidy -diff
+      - run: make vet
+      - run: make lint
+      - run: make cover
+      - run: make vuln
+
+  # A release build signed with a throwaway key, so that a broken release
+  # configuration fails here and not on a tag.
+  release-build:
+    name: Release build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: false
+      - run: make release-check
+
+  # The one check the branch rules require. It always reports, and fails when
+  # a job above failed or was cancelled.
+  passed:
+    name: CI passed
+    needs: [check, release-build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do test "$r" = success; done

@@ -1,0 +1,60 @@
+# GoReleaser configuration for Terraform registry releases: one zip per
+# platform, the registry manifest, and SHA256SUMS.
+#
+# Run by .github/workflows/release.yml on a v* tag; RELEASING.md covers
+# the signing key. The registry requires SHA256SUMS to carry a detached GPG
+# signature. Locally, `make release-snapshot` builds without publishing or
+# signing.
+version: 2
+
+project_name: terraform-provider-stowhouse
+
+env:
+  - CGO_ENABLED=0
+
+builds:
+  - id: provider
+    binary: "{{ .ProjectName }}_v{{ .Version }}"
+    goos: [linux, darwin, windows, freebsd]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: "{{ .ProjectName }}_{{ .Version }}_SHA256SUMS"
+  algorithm: sha256
+  extra_files:
+    - glob: terraform-registry-manifest.json
+      name_template: "{{ .ProjectName }}_{{ .Version }}_manifest.json"
+
+# The key is imported by the workflow, which sets GPG_FINGERPRINT; the
+# passphrase arrives on stdin from PASSPHRASE. `make release-snapshot` skips it.
+signs:
+  - artifacts: checksum
+    args:
+      - "--batch"
+      - "--pinentry-mode"
+      - "loopback"
+      - "--passphrase-fd"
+      - "0"
+      - "--local-user"
+      - "{{ .Env.GPG_FINGERPRINT }}"
+      - "--output"
+      - "${signature}"
+      - "--detach-sign"
+      - "${artifact}"
+    stdin: "{{ .Env.PASSPHRASE }}"
+
+release:
+  extra_files:
+    - glob: terraform-registry-manifest.json
+      name_template: "{{ .ProjectName }}_{{ .Version }}_manifest.json"
+
+changelog:
+  use: github-native

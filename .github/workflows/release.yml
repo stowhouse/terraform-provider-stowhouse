@@ -1,0 +1,63 @@
+# Publishes a release when a v* tag is pushed: the checks of ci.yml on the
+# tagged commit, then GoReleaser builds the provider zips, the registry manifest
+# and SHA256SUMS, signs SHA256SUMS with the GPG key in the repository secrets,
+# and creates the GitHub release. The Terraform and OpenTofu registries pick it
+# up from there. RELEASING.md covers the key and the tagging steps.
+#
+# Action pinning is as in ci.yml. No cache is restored: what is built here runs
+# with the signing key at hand.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: GoReleaser
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the release and upload its assets
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: false
+      - run: make tools-release
+      - name: Import the GPG signing key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          PASSPHRASE: ${{ secrets.PASSPHRASE }}
+        run: |
+          test -n "$GPG_PRIVATE_KEY" || { echo "::error::The secret GPG_PRIVATE_KEY is not set (RELEASING.md)."; exit 1; }
+          printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback --passphrase "$PASSPHRASE" --import
+          # Field 4 of the sec line is the algorithm; 1 is RSA.
+          algorithm=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^sec:/ { print $4; exit }')
+          test "$algorithm" = 1 || { echo "::error::The signing key must be RSA: the Terraform registry refuses ECC keys (RELEASING.md)."; exit 1; }
+          fingerprint=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr:/ { print $10; exit }')
+          test -n "$fingerprint"
+          echo "GPG_FINGERPRINT=$fingerprint" >> "$GITHUB_ENV"
+      - name: Run GoReleaser
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PASSPHRASE: ${{ secrets.PASSPHRASE }}
+        run: bin/goreleaser release --clean
