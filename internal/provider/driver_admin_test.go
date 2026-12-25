@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
@@ -548,5 +549,58 @@ func TestDriverUnsetIsTheDefault(t *testing.T) {
 	expect(t, state, map[string]string{"on_error": "fail-closed", "dry_run": "false", "stages": "<null>", "packages": "<null>"})
 	if _, diags := r.validate(`{"name":"age","type":"min-age","min_age":"7d","stages":[]}`); !strings.Contains(diagText(diags), "must not be empty") {
 		t.Errorf("empty stages: %s", diagText(diags))
+	}
+}
+
+// An argument known only after apply may replace the token, so it needs a
+// new name too; the same instant spelled differently does not replace it.
+func TestDriverRobotTokenUnknownAndRespelledArguments(t *testing.T) {
+	f := newFakeAPI(t)
+	d := newDriverFor(t, f, "stowhouse_robot_token")
+	d.setConfig(`{"name":"ci","repositories":["npm"],"expires_at":"2027-01-31T00:00:00Z"}`)
+	state, diags := d.apply(tftypes.NewValue(d.typ, nil))
+	if diags != nil {
+		t.Fatal(diagText(diags))
+	}
+	known := d.config
+	for _, name := range []string{"expires_at", "repositories"} {
+		var m map[string]tftypes.Value
+		if err := known.As(&m); err != nil {
+			t.Fatal(err)
+		}
+		m[name] = tftypes.NewValue(m[name].Type(), tftypes.UnknownValue)
+		d.config = tftypes.NewValue(known.Type(), m)
+		_, diags := d.plan(state)
+		expectDiag(t, diags, "This plan changes "+name)
+	}
+	d.setConfig(`{"name":"ci","repositories":["npm"],"expires_at":"2027-01-31T01:00:00+01:00"}`)
+	_, replace, diags := d.planReplace(state)
+	if diags != nil || len(replace) > 0 {
+		t.Fatalf("the same time replaces the token: %v %s", replace, diagText(diags))
+	}
+	if state, diags = d.apply(state); diags != nil {
+		t.Fatal(diagText(diags))
+	}
+	expect(t, state, map[string]string{"expires_at": "2027-01-31T01:00:00+01:00", "token": "stw_secret1", "active": "true"})
+}
+
+// A duration inside a rule's parameters comes back in Go's form.
+func TestDriverRuleParameterDurations(t *testing.T) {
+	for configured, answer := range map[string]string{
+		`{"vulnerability":{"max_severity":"high","grace":"7d"}}`: `{"vulnerability":{"max_severity":"high","grace":"168h0m0s"}}`,
+		`{"vulnerability":{"max_severity":"high","grace":"0"}}`:  `{"vulnerability":{"max_severity":"high"}}`,
+	} {
+		same, _ := JSONValue{types.StringValue(answer)}.StringSemanticEquals(context.Background(), JSONValue{types.StringValue(configured)})
+		if !same {
+			t.Errorf("%s and the server's %s differ", configured, answer)
+		}
+	}
+	for configured, answer := range map[string]string{
+		`{"v":{"grace":"7d"}}`: `{"v":{"grace":"24h0m0s"}}`,
+		`{"v":{"grace":"x"}}`:  `{"v":{"grace":"0s"}}`,
+	} {
+		if same, _ := (JSONValue{types.StringValue(answer)}).StringSemanticEquals(context.Background(), JSONValue{types.StringValue(configured)}); same {
+			t.Errorf("%s and %s are equal", configured, answer)
+		}
 	}
 }

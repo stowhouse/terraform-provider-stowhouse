@@ -30,6 +30,10 @@ such as `deploy-2026-11`, and change it along with the other arguments. With
 `lifecycle { create_before_destroy = true }` the new token exists before the old
 one is revoked.
 
+A value that is known only after apply counts as a change. Do not use
+`terraform apply -replace` or `terraform taint` on a token: Terraform revokes it
+and then cannot create it again under the same name.
+
 Removing `scopes`, `paths` or `allowed_cidrs` from the configuration asks for the
 default, so it replaces a token that has something else.
 
