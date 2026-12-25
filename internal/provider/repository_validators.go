@@ -28,7 +28,7 @@ func (v positiveDuration) ValidateString(ctx context.Context, req validator.Stri
 	// A value that does not parse is DurationValue's to report.
 	if d, err := parseDuration(req.ConfigValue.ValueString()); err == nil && d <= 0 {
 		resp.Diagnostics.AddAttributeError(req.Path, "Invalid duration",
-			fmt.Sprintf("%q %s; leave the attribute out to turn it off.", req.ConfigValue.ValueString(), v.Description(ctx)))
+			fmt.Sprintf("%q %s; leave the attribute out for the default.", req.ConfigValue.ValueString(), v.Description(ctx)))
 	}
 }
 

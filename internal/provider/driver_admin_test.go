@@ -536,6 +536,11 @@ func TestDriverUnsetIsTheDefault(t *testing.T) {
 	}
 	expect(t, state, want)
 
+	// The server reads 0 as unset, which would come back as 1h.
+	if _, diags := d.validate(strings.Replace(base, "%s", `,"max_token_lifetime":"0"`, 1)); !strings.Contains(diagText(diags), "must be positive") {
+		t.Errorf("a max_token_lifetime of 0: %s", diagText(diags))
+	}
+
 	r := newDriverFor(t, f, "stowhouse_rule")
 	r.setConfig(`{"name":"age","type":"min-age","min_age":"7d","on_error":"fail-open","dry_run":true,"stages":["publish"],"packages":["@acme/*"]}`)
 	if state, diags = r.apply(tftypes.NewValue(r.typ, nil)); diags != nil {
