@@ -13,6 +13,9 @@ policy rules, workload identity federation rules and robot tokens.
 Objects defined in the server's configuration file are read-only. Terraform can
 manage only those created through the API.
 
+This version is built for and tested with stowhouse 0.12.0. An older server
+refuses a setting it does not have.
+
 ## Example Usage
 
 ```terraform
