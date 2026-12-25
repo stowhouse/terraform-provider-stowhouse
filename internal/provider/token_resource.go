@@ -69,7 +69,8 @@ func (r *tokenResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 	resp.Schema = schema.Schema{
 		Description: "A robot token of a stowhouse installation: a bearer token for CI and other automation. " +
 			"A token cannot be changed: changing any argument revokes it and creates a new one under the new arguments, " +
-			"and since a token's name is never reused, a replacement needs a new name. Destroying it revokes it.",
+			"and since a token's name is never reused, a replacement needs a new name. Destroying it revokes it. " +
+			"Do not replace it with terraform apply -replace or terraform taint: that revokes the token and then fails to create it under the same name.",
 		Attributes: map[string]schema.Attribute{
 			"id": computedString("The token's name.", true),
 			"name": schema.StringAttribute{
@@ -101,9 +102,12 @@ func (r *tokenResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			},
 			"expires_at": schema.StringAttribute{
 				Optional: true, Computed: true,
-				Description:   `When the token stops working, an RFC 3339 time such as "2027-01-31T00:00:00Z"; computed from expires_in when that is set. With both unset the token gets the server's default lifetime (for ever, unless the server sets one), which this then shows.`,
-				Validators:    []validator.String{rfc3339Validator{}},
-				PlanModifiers: []planmodifier.String{keepExpiry{}, stringplanmodifier.RequiresReplace()},
+				Description: `When the token stops working, an RFC 3339 time such as "2027-01-31T00:00:00Z"; computed from expires_in when that is set. With both unset the token gets the server's default lifetime (for ever, unless the server sets one), which this then shows.`,
+				Validators:  []validator.String{rfc3339Validator{}},
+				PlanModifiers: []planmodifier.String{keepExpiry{}, stringplanmodifier.RequiresReplaceIf(
+					func(_ context.Context, req planmodifier.StringRequest, resp *stringplanmodifier.RequiresReplaceIfFuncResponse) {
+						resp.RequiresReplace = !sameExpiry(req.StateValue, req.PlanValue)
+					}, "Another time replaces the token.", "Another time replaces the token.")},
 			},
 			"expires_in": schema.StringAttribute{
 				Optional: true,
@@ -170,14 +174,18 @@ func (r *tokenResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanR
 		{"scopes", before.Scopes, after.Scopes},
 		{"paths", before.Paths, after.Paths},
 		{"allowed_cidrs", before.AllowedCIDRs, after.AllowedCIDRs},
-		{"expires_at", before.ExpiresAt, after.ExpiresAt},
 	} {
-		if !a.after.IsUnknown() && !a.before.Equal(a.after) {
+		// An unknown value may turn out the same, but Terraform replaces the
+		// token either way, and by then it is too late to refuse.
+		if !a.before.Equal(a.after) {
 			changed = append(changed, a.name)
 		}
 	}
+	if !sameExpiry(before.ExpiresAt, after.ExpiresAt) {
+		changed = append(changed, "expires_at")
+	}
 	// Taking expires_in out of the configuration leaves the token as it is.
-	if e := after.ExpiresIn; !e.IsNull() && !e.IsUnknown() && !before.ExpiresIn.Equal(e) {
+	if e := after.ExpiresIn; !e.IsNull() && !before.ExpiresIn.Equal(e) {
 		changed = append(changed, "expires_in")
 	}
 	if len(changed) == 0 {
@@ -185,7 +193,8 @@ func (r *tokenResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanR
 	}
 	resp.Diagnostics.AddAttributeError(path.Root("name"), "A changed robot token needs a new name",
 		fmt.Sprintf("This plan changes %s, which replaces the token, and a token's name is never reused: applying it would revoke %q "+
-			"and then fail to create the new one. Change name as well, or set the arguments to what the token has.",
+			"and then fail to create the new one. Change name as well, or set the arguments to what the token has. "+
+			"A value that is known only after apply counts as a change.",
 			strings.Join(changed, ", "), before.Name.ValueString()))
 }
 
@@ -284,7 +293,8 @@ func checkManagedToken(t *client.Token) diag.Diagnostics {
 }
 
 // Update has nothing to send: every change of the token itself replaces it.
-// It is called when expires_in is taken out of the configuration.
+// It is called when expires_in is taken out of the configuration, or
+// expires_at spells the same time differently.
 func (r *tokenResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan tokenModel
 	if resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...); resp.Diagnostics.HasError() {
@@ -460,6 +470,16 @@ func sameInstant(s types.String, t time.Time) bool {
 	}
 	p, err := time.Parse(time.RFC3339, s.ValueString())
 	return err == nil && p.Equal(t)
+}
+
+// sameExpiry reports whether two values of expires_at are the same time,
+// however it is spelled, or both none.
+func sameExpiry(a, b types.String) bool {
+	if a.Equal(b) {
+		return true
+	}
+	t, err := time.Parse(time.RFC3339, b.ValueString())
+	return err == nil && sameInstant(a, t)
 }
 
 // rfc3339Validator accepts an RFC 3339 time, as the server does for

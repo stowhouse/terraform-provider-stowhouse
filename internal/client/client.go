@@ -40,23 +40,20 @@ type Client struct {
 // New returns a client for the installation at endpoint (its base URL, such
 // as https://stowhouse.example.com), sending token as a bearer token.
 func New(endpoint, token, userAgent string, timeout time.Duration) (*Client, error) {
+	// The errors do not repeat the endpoint: a mistaken one may hold a
+	// password or a token.
 	u, err := url.Parse(endpoint)
 	if err != nil {
-		// url.Error repeats the URL, which may hold a password.
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			err = ue.Err
-		}
-		return nil, fmt.Errorf("endpoint: not a valid URL: %w", err)
+		return nil, errors.New("endpoint: not a valid URL")
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return nil, fmt.Errorf("endpoint %q: must be an http or https URL", u.Redacted())
+		return nil, errors.New("endpoint: must be an http or https URL, such as https://stowhouse.example.com")
 	}
 	if u.Host == "" {
-		return nil, fmt.Errorf("endpoint %q: has no host", u.Redacted())
+		return nil, errors.New("endpoint: has no host")
 	}
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, fmt.Errorf("endpoint %q: must have no user info, query or fragment", u.Redacted())
+		return nil, errors.New("endpoint: must have no user info, query or fragment")
 	}
 	u.Path = strings.TrimSuffix(u.Path, "/")
 	if timeout <= 0 {

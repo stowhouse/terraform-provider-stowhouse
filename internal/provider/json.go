@@ -155,8 +155,20 @@ func dropOmitted(v, other any) any {
 			out[i] = dropOmitted(e, oe)
 		}
 		return out
+	case string:
+		// The server answers a duration in Go's form ("7d" as "168h0m0s").
+		if o, ok := other.(string); ok && sameDuration(x, o) {
+			return o
+		}
 	}
 	return v
+}
+
+// sameDuration reports whether answer is the server's spelling of the
+// duration configured.
+func sameDuration(configured, answer string) bool {
+	d, err := parseDuration(configured)
+	return err == nil && d.String() == answer
 }
 
 // isZeroJSON reports whether v, decoded with UseNumber, is the zero value
@@ -171,7 +183,8 @@ func isZeroJSON(v any) bool {
 		f, err := x.Float64()
 		return err == nil && f == 0
 	case string:
-		return x == ""
+		// A duration of no length ("0") is left out as well.
+		return x == "" || sameDuration(x, "0s")
 	case []any:
 		return len(x) == 0
 	case map[string]any:

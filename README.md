@@ -14,9 +14,12 @@ The data sources [`stowhouse_repository`](docs/data-sources/repository.md) and
 [`stowhouse_repositories`](docs/data-sources/repositories.md) read repositories,
 also those defined in the server's configuration file.
 
-The provider is pre-1.0: a minor release can change the schema. It is developed
-against the `main` branch of stowhouse. An older server refuses a setting it does
-not have.
+The provider is pre-1.0: a minor release can change the schema.
+
+It is built for and tested with stowhouse 0.12.0. An older server refuses a
+setting it does not have. With a newer server, the provider refuses to update a
+repository or federation rule that uses a setting it does not know, so that it
+cannot erase it.
 
 ## Use
 

@@ -82,6 +82,7 @@ func (r *federationRuleResource) Schema(_ context.Context, _ resource.SchemaRequ
 				// In the server's spelling, so that an imported rule shows no change.
 				Default:     stringdefault.StaticString("1h0m0s"),
 				Description: "Refuses a token whose exp - iat is longer: a duration such as \"15m\", positive and at most 24h. Default 1h.",
+				Validators:  []validator.String{positiveDuration{}},
 			},
 			"claims": schema.MapAttribute{
 				Required:    true,

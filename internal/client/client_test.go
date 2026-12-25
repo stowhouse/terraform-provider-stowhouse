@@ -345,7 +345,8 @@ func TestRedirectsAreNotFollowed(t *testing.T) {
 }
 
 func TestEndpointErrorsHideUserInfo(t *testing.T) {
-	for _, endpoint := range []string{"https://user:hunter2@stowhouse.example.com", "ftp://user:hunter2@stowhouse.example.com", "https://user:hunter2@bad host"} {
+	for _, endpoint := range []string{"https://user:hunter2@stowhouse.example.com", "ftp://user:hunter2@stowhouse.example.com", "https://user:hunter2@bad host",
+		"https://user:hunt/er2hunter2@host", "bot:hunter2@host", "https://host/?token=hunter2"} {
 		_, err := New(endpoint, "t", "", 0)
 		if err == nil || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%v: want an error without the password", err)

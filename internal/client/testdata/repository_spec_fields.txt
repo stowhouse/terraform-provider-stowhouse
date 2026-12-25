@@ -1,5 +1,5 @@
-# The field paths of RepositorySpec in the server's internal/api/openapi.yaml,
-# one leaf per line, sorted. Update it when the server's contract changes;
+# The field paths of RepositorySpec in the server's internal/api/openapi.yaml
+# at stowhouse v0.12.0, one leaf per line, sorted. Update it when the server's contract changes;
 # TestRepositorySpecContract then names what the client lacks.
 anonymous_read
 apk.filter_index
